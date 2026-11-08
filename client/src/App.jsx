@@ -24,7 +24,7 @@ export default function App() {
     {
       id: 'welcome-1',
       sender: 'bot',
-      answer: "### Welcome to FleetCo IT Helpdesk\n\nI am your automated AI support assistant powered by **vector embeddings** and the **TinyFish** retrieval layer.\n\nAsk me any question regarding FleetCo IT systems, including:\n* **VPN Access & Gateways** (Cisco AnyConnect, WireGuard, Duo MFA)\n* **Password Resets** (SSPR, Okta SSO, complexity guidelines)\n* **Email Configuration** (Outlook Desktop & Intune Mobile)\n* **Hardware Troubleshooting** (Lenovo ThinkPad & MacBook resets)\n* **Slack Workspace** (Channels, guest permissions, SSO)\n\n> **Safety Notice:** If my retrieval confidence is under **75%**, I will immediately flag human escalation options.",
+      answer: "### Welcome to FleetCo IT Helpdesk\n\nI retrieve the relevant IT docs, then **generate** a grounded answer with a local language model (Gemini when an API key is configured).\n\nAsk me any question regarding FleetCo IT systems, including:\n* **VPN Access & Gateways** (Cisco AnyConnect, WireGuard, Duo MFA)\n* **Password Resets** (SSPR, Okta SSO, complexity guidelines)\n* **Email Configuration** (Outlook Desktop & Intune Mobile)\n* **Hardware Troubleshooting** (Lenovo ThinkPad & MacBook resets)\n* **Slack Workspace** (Channels, guest permissions, SSO)\n\n> **Safety Notice:** If retrieval confidence is under **75%**, I flag the reply for human escalation.",
       confidence: 0.96,
       source: 'FleetCo IT Knowledge Base',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -33,6 +33,7 @@ export default function App() {
   const [inputQuestion, setInputQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({ interactionCount: 0, escalationCount: 0, avgConfidence: 0 });
+  const [generator, setGenerator] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState('kb');
   const [escalateModalOpen, setEscalateModalOpen] = useState(false);
@@ -63,6 +64,9 @@ export default function App() {
       const data = await res.json();
       if (data.stats) {
         setStats(data.stats);
+      }
+      if (data.generator) {
+        setGenerator(data.generator);
       }
     } catch (err) {
       console.warn('Backend not responding yet:', err);
@@ -117,6 +121,7 @@ export default function App() {
         needsEscalation: data.needsEscalation,
         autoEscalated: data.autoEscalated,
         escalationId: data.escalationId,
+        generation: data.generation,
         timestamp: new Date(data.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
 
@@ -206,7 +211,10 @@ export default function App() {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5 hidden sm:block">
-              Vector Grounded AI Assistant with 75% Escalation Threshold
+              {generator?.label
+                ? `Generative answers · ${generator.label}`
+                : 'Generative answers grounded in the IT knowledge base'}
+              {' · 75% escalation threshold'}
             </p>
           </div>
         </div>
@@ -299,7 +307,7 @@ export default function App() {
                     <span className="w-2 h-2 bg-[#06B6D4] rounded-full animate-bounce"></span>
                   </div>
                   <span className="font-medium text-slate-300">
-                    TinyFish vector retrieval &amp; grounded context synthesis in progress...
+                    Retrieving docs and generating a grounded answer...
                   </span>
                 </div>
               </div>

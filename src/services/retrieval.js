@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { generateEmbedding } = require('./embeddings');
+const { generateEmbedding, generateQueryEmbedding } = require('./embeddings');
 const { cosineSimilarity } = require('../utils/vectorMath');
 const { logInfo, logWarn } = require('../utils/logger');
 
@@ -61,9 +61,10 @@ function chunkDocument(fileName, rawContent) {
 }
 
 /**
- * Initialize knowledge base index and compute embeddings for all chunks
+ * Initialize knowledge base index and compute embeddings for all chunks.
+ * Now async — calls Gemini embedding API when available.
  */
-function initRetrievalIndex() {
+async function initRetrievalIndex() {
   if (!fs.existsSync(KB_DIR)) {
     logWarn(`Knowledge base directory not found at: ${KB_DIR}`);
     return [];
@@ -79,38 +80,40 @@ function initRetrievalIndex() {
     allChunks.push(...chunks);
   }
 
-  // Pre-calculate vector embeddings for each chunk
-  chunkIndex = allChunks.map(chunk => {
-    // Rich representation including doc title, section header, and content
+  // Pre-calculate vector embeddings for each chunk (async for Gemini API)
+  logInfo(`Computing embeddings for ${allChunks.length} chunks from ${files.length} documents...`);
+  
+  const indexedChunks = [];
+  for (const chunk of allChunks) {
     const indexableText = `${chunk.docName} ${chunk.section} ${chunk.content}`;
-    const embedding = generateEmbedding(indexableText);
-    return {
-      ...chunk,
-      embedding
-    };
-  });
+    const embedding = await generateEmbedding(indexableText);
+    indexedChunks.push({ ...chunk, embedding });
+  }
 
+  chunkIndex = indexedChunks;
   initialized = true;
   logInfo(`Indexed ${chunkIndex.length} knowledge base chunks from ${files.length} documents.`);
   return chunkIndex;
 }
 
 /**
- * Retrieve the most relevant document chunks for a given user query
+ * Retrieve the most relevant document chunks for a given user query.
+ * Now async — generates query embedding via Gemini when available.
  * @param {string} query 
  * @param {number} topK 
- * @returns {Array<{ chunk: object, similarity: number, score: number }>}
+ * @returns {Promise<Array<{ chunk: object, similarity: number, score: number }>>}
  */
-function retrieveChunks(query, topK = 3) {
+async function retrieveChunks(query, topK = 3) {
   if (!initialized || chunkIndex.length === 0) {
-    initRetrievalIndex();
+    await initRetrievalIndex();
   }
 
   if (!query || typeof query !== 'string' || !query.trim()) {
     return [];
   }
 
-  const queryEmbedding = generateEmbedding(query);
+  // Use query-specific embedding (RETRIEVAL_QUERY task type with Gemini)
+  const queryEmbedding = await generateQueryEmbedding(query);
   const queryTokens = new Set(
     query.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w.length > 2)
   );
@@ -134,8 +137,8 @@ function retrieveChunks(query, topK = 3) {
       if (chunk.docName.toLowerCase().includes(t)) headerBonus += 0.10;
     });
 
-    // Calibrated score
-    let score = (vecSimilarity * 0.60) + (keywordOverlap * 0.25) + Math.min(0.20, headerBonus);
+    // Calibrated score — semantic similarity weighted higher with real embeddings
+    let score = (vecSimilarity * 0.70) + (keywordOverlap * 0.18) + Math.min(0.15, headerBonus);
     score = Math.min(0.99, Number(score.toFixed(4)));
 
     return {
@@ -158,7 +161,10 @@ function retrieveChunks(query, topK = 3) {
 }
 
 function getAllDocuments() {
-  if (!initialized) initRetrievalIndex();
+  if (!initialized) {
+    // Return empty if not yet initialized (caller should await initRetrievalIndex)
+    return [];
+  }
   const docsMap = {};
   for (const item of chunkIndex) {
     if (!docsMap[item.fileName]) {

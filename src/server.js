@@ -6,6 +6,8 @@ const fs = require('fs');
 const helpdeskRoutes = require('./routes/helpdesk');
 const { initRetrievalIndex } = require('./services/retrieval');
 const { getDatabase } = require('./db/database');
+const { useGemini } = require('./services/embeddings');
+const { warmupGenerator } = require('./services/generator');
 const { logInfo, logError } = require('./utils/logger');
 
 const app = express();
@@ -23,13 +25,18 @@ try {
   logError('Failed to initialize SQLite database:', err);
 }
 
-// Initialize retrieval index on boot
-try {
-  initRetrievalIndex();
-  logInfo('Retrieval index ready.');
-} catch (err) {
-  logError('Failed to initialize retrieval index:', err);
-}
+// Initialize retrieval index on boot (async for Gemini embeddings)
+(async () => {
+  try {
+    logInfo(`Embedding mode: ${useGemini() ? 'Gemini text-embedding-004' : 'Local hash-based (fallback)'}`);
+    await initRetrievalIndex();
+    logInfo('Retrieval index ready.');
+    await warmupGenerator();
+    logInfo('Answer generator ready.');
+  } catch (err) {
+    logError('Failed to initialize retrieval index:', err);
+  }
+})();
 
 // Mount routes at root level: POST /ask, POST /escalate, GET /health
 app.use('/', helpdeskRoutes);

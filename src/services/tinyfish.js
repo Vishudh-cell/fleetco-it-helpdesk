@@ -1,18 +1,32 @@
 const { retrieveChunks } = require('./retrieval');
-const { logInfo, logWarn } = require('../utils/logger');
+const { generateGroundedAnswer } = require('./generator');
+const { useGemini } = require('./embeddings');
+const { logInfo, logWarn, logError } = require('../utils/logger');
 
 /**
- * TinyFish Core Retrieval & Agent Layer
- * Directly interfaces with the live TinyFish API (api.search.tinyfish.ai & agent.tinyfish.ai)
- * while grounding across FleetCo's internal IT knowledge base.
+ * TinyFish Core Agent Layer
+ * Now powered by Gemini 2.0 Flash for grounded conversational response generation.
+ * Combines RAG retrieval from FleetCo's knowledge base with LLM synthesis.
  */
 class TinyFishAgent {
   constructor(options = {}) {
-    this.name = 'TinyFish Live Agent';
+    this.name = 'TinyFish AI Agent';
     this.confidenceThreshold = options.confidenceThreshold || 0.75;
     this.apiKey = process.env.TINYFISH_API_KEY || null;
     this.searchBaseUrl = process.env.TINYFISH_SEARCH_URL || 'https://api.search.tinyfish.ai';
     this.agentBaseUrl = process.env.TINYFISH_AGENT_URL || 'https://agent.tinyfish.ai/v1';
+
+    // Conversation memory: stores the last N turns for multi-turn context
+    this.maxHistoryTurns = options.maxHistoryTurns || 8;
+    this.conversationHistory = [];
+  }
+
+  /**
+   * Check whether Gemini API key is available for LLM generation
+   */
+  hasGeminiLLM() {
+    const key = process.env.GEMINI_API_KEY || '';
+    return Boolean(key.trim() && !key.includes('your'));
   }
 
   /**
@@ -56,7 +70,7 @@ class TinyFishAgent {
   }
 
   /**
-   * Process a user question through retrieval, grounded synthesis, and confidence scoring
+   * Process a user question through retrieval, LLM generation, and confidence scoring
    * @param {string} question 
    */
   async processQuery(question) {
@@ -71,10 +85,10 @@ class TinyFishAgent {
       };
     }
 
-    logInfo(`TinyFish Agent analyzing: "${question}" (Live TinyFish: ${this.hasLiveTinyFish()})`);
+    logInfo(`TinyFish Agent analyzing: "${question}" (Gemini LLM: ${this.hasGeminiLLM()}, Live TinyFish: ${this.hasLiveTinyFish()})`);
 
     // 1. Vector retrieval from local FleetCo knowledge base
-    const retrievalResults = retrieveChunks(question, 3);
+    const retrievalResults = await retrieveChunks(question, 3);
 
     // 2. Query live TinyFish API in parallel for real-time external intelligence
     let liveTinyFishResults = [];
@@ -84,7 +98,7 @@ class TinyFishAgent {
 
     if (!retrievalResults || retrievalResults.length === 0) {
       return {
-        answer: `I could not locate any relevant IT documentation for "${question}".`,
+        answer: `I could not locate any relevant IT documentation for "${question}". I recommend escalating this to our human IT support team.`,
         confidence: 0.20,
         source: 'FleetCo Knowledge Base',
         retrievedChunks: [],
@@ -96,32 +110,53 @@ class TinyFishAgent {
     const topMatch = retrievalResults[0];
     const topChunk = topMatch.chunk;
 
-    // 3. Calibrate confidence score
+    // 3. Calibrate confidence score based on semantic similarity
     const confidence = this.computeGroundingConfidence(question, topMatch);
     const needsEscalation = confidence < this.confidenceThreshold;
 
-    // 4. Grounded response synthesis
+    // 4. Generate a grounded answer. Gemini when configured, otherwise the local model.
     let answer = '';
+    let generation = null;
     const citation = `${topChunk.docName} > ${topChunk.section}`;
 
-    if (confidence < 0.45) {
-      answer = `### Low Confidence Notice\n\nI could not locate sufficiently relevant FleetCo IT documentation to answer your question:\n` +
-               `> "${question}"\n\n` +
-               `Because the confidence score is **${(confidence * 100).toFixed(0)}%** (below our **75%** threshold), ` +
-               `this inquiry has been flagged for human IT support. You can escalate directly using the button below.`;
-    } else if (confidence < this.confidenceThreshold) {
-      const partialAnswer = this.formatGroundedAnswer(topChunk);
-      answer = `${partialAnswer}\n\n` +
-               `> ⚠️ **Low Confidence Notice (${(confidence * 100).toFixed(0)}%)**: The documentation above may not completely resolve your specific situation. ` +
-               `Click **Escalate to Human Support** below to route this ticket to an IT specialist.`;
-    } else {
-      answer = this.formatGroundedAnswer(topChunk);
+    try {
+      generation = await generateGroundedAnswer({
+        question,
+        retrievedChunks: retrievalResults,
+        conversationHistory: this.conversationHistory
+      });
+      answer = generation.text;
+    } catch (err) {
+      logError(`[Generator] Answer generation failed: ${err.message}`);
+      answer = `I retrieved related FleetCo documentation but could not generate a reply.\n\n${this.formatGroundedAnswer(topChunk)}`;
+      generation = {
+        provider: 'unavailable',
+        model: null,
+        label: 'Generation unavailable'
+      };
+    }
 
-      // If live TinyFish returned relevant reference links, append a note
-      if (liveTinyFishResults.length > 0) {
-        const topExternal = liveTinyFishResults[0];
-        answer += `\n\n*Verified against live TinyFish intelligence:* [${topExternal.title}](${topExternal.url}) (${topExternal.site_name})`;
-      }
+    if (confidence < 0.45) {
+      answer = `I could not find FleetCo documentation that directly answers "${question}" ` +
+        `(confidence **${(confidence * 100).toFixed(0)}%**, below the **75%** threshold). ` +
+        `This is flagged for human IT support.\n\n` +
+        `Closest generated reading of the retrieved docs:\n\n${answer}`;
+    } else if (needsEscalation) {
+      answer += `\n\n> **Note (${(confidence * 100).toFixed(0)}% confidence):** this may not fully cover your case. Escalate to human IT support if you still need help.`;
+    }
+
+    // If live TinyFish returned relevant reference links, append a note
+    if (liveTinyFishResults.length > 0 && confidence >= this.confidenceThreshold) {
+      const topExternal = liveTinyFishResults[0];
+      answer += `\n\n*Additional reference:* [${topExternal.title}](${topExternal.url}) (${topExternal.site_name})`;
+    }
+
+    // 5. Update conversation history for multi-turn context
+    this.conversationHistory.push({ role: 'user', content: question });
+    this.conversationHistory.push({ role: 'assistant', content: answer });
+    // Keep only the last N turns
+    if (this.conversationHistory.length > this.maxHistoryTurns * 2) {
+      this.conversationHistory = this.conversationHistory.slice(-this.maxHistoryTurns * 2);
     }
 
     // Merge local chunks and live TinyFish chunks for inspection
@@ -154,6 +189,8 @@ class TinyFishAgent {
       retrievedChunks: combinedChunks,
       needsEscalation,
       isLiveTinyFish: this.hasLiveTinyFish(),
+      isGeminiLLM: generation?.provider === 'gemini',
+      generation,
       reason: needsEscalation 
         ? `Confidence score (${(confidence * 100).toFixed(0)}%) is below the required 75% threshold.` 
         : null
@@ -161,7 +198,8 @@ class TinyFishAgent {
   }
 
   /**
-   * Calculate confidence based on vector cosine similarity, keyword coverage, and query intent
+   * Calculate confidence based on vector cosine similarity, keyword coverage, and query intent.
+   * Dynamically adapts whether running real neural embeddings (Gemini) or local vector embeddings.
    */
   computeGroundingConfidence(question, topMatch) {
     const qLower = question.toLowerCase();
@@ -169,8 +207,19 @@ class TinyFishAgent {
     const sLower = topMatch.chunk.section.toLowerCase();
     const dLower = topMatch.chunk.docName.toLowerCase();
 
-    // Significant content tokens
-    const tokens = qLower.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+    // Filter out common conversational stop words so common words like 'and', 'the', 'can' don't trigger false header matches
+    const STOP_WORDS = new Set([
+      'can', 'i', 'a', 'an', 'and', 'the', 'for', 'to', 'in', 'on', 'at', 'by', 'with', 'from',
+      'of', 'about', 'how', 'do', 'does', 'did', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+      'have', 'has', 'had', 'my', 'your', 'our', 'their', 'it', 'its', 'this', 'that', 'what', 'when',
+      'where', 'which', 'who', 'whom', 'why', 'will', 'would', 'should', 'could', 'or', 'if', 'so'
+    ]);
+
+    // Significant meaningful content tokens
+    const tokens = qLower
+      .replace(/[^a-z0-9]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 2 && !STOP_WORDS.has(w));
     let matchedInContent = 0;
     let matchedInHeader = 0;
 
@@ -182,31 +231,40 @@ class TinyFishAgent {
     const tokenRatio = tokens.length > 0 ? (matchedInContent / tokens.length) : 0;
     const headerRatio = tokens.length > 0 ? (matchedInHeader / tokens.length) : 0;
 
-    // Direct domain relevance check
-    const itKeywords = ['vpn', 'password', 'reset', 'email', 'outlook', 'laptop', 'macbook', 'thinkpad', 
-                        'slack', 'screen', 'wifi', 'wi-fi', 'dock', 'battery', 'login', 'sso', 'mfa', 'duo', 'intune'];
-    const hasItKeyword = tokens.some(t => itKeywords.includes(t));
+    // Normalize similarity based on whether embeddings are neural or local hash
+    const isNeural = useGemini();
+    const rawSim = topMatch.similarity || 0;
+    const normalizedSim = isNeural
+      ? Math.max(0, Math.min(1, (rawSim - 0.25) / 0.55))
+      : Math.max(0, Math.min(1, rawSim / 0.42));
 
-    // If query contains no known IT concepts and low token match, demote confidence
-    if (!hasItKeyword && tokenRatio < 0.3) {
-      return Number((Math.min(0.35, topMatch.similarity * 0.5)).toFixed(2));
+    // Zero match / Out-of-domain check (e.g. pet iguana / pizza catering)
+    if (tokenRatio === 0 && headerRatio === 0 && normalizedSim < 0.35) {
+      return Number(Math.max(0.08, Math.min(0.22, rawSim * 0.4)).toFixed(2));
     }
 
-    // High confidence matching when topic is clear
-    let score = (topMatch.score * 0.50) + (tokenRatio * 0.30) + (headerRatio * 0.20);
+    // Blended grounded confidence
+    let score = (normalizedSim * 0.40) + (topMatch.score * 0.30) + (tokenRatio * 0.20) + (headerRatio * 0.10);
 
-    // Boost if core terms align closely
-    if (hasItKeyword && (tokenRatio >= 0.5 || headerRatio >= 0.5)) {
-      score = Math.max(score, 0.88);
-    } else if (hasItKeyword) {
-      score = Math.max(score, 0.78);
+    // Boost if strong alignment with section/header and content
+    if (headerRatio > 0 && tokenRatio >= 0.25) {
+      score = Math.max(score, 0.82);
+    } else if (headerRatio > 0 || tokenRatio >= 0.4) {
+      score = Math.max(score, 0.76);
     }
 
-    return Number(Math.min(0.96, Math.max(0.05, score)).toFixed(2));
+    return Number(Math.min(0.96, Math.max(0.10, score)).toFixed(2));
   }
 
   formatGroundedAnswer(chunk) {
     return `### ${chunk.docName}\n**Section:** ${chunk.section}\n\n${chunk.content}`;
+  }
+
+  /**
+   * Reset conversation history (e.g., when user starts a new session)
+   */
+  resetHistory() {
+    this.conversationHistory = [];
   }
 }
 

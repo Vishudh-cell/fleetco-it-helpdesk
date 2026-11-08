@@ -9,6 +9,7 @@ const {
   getStats 
 } = require('../db/database');
 const { getAllDocuments } = require('../services/retrieval');
+const { getGeneratorStatus } = require('../services/generator');
 const { logInfo, logError } = require('../utils/logger');
 
 /**
@@ -62,12 +63,22 @@ router.post('/ask', async (req, res) => {
       retrievedChunks: agentResponse.retrievedChunks,
       needsEscalation: agentResponse.needsEscalation,
       autoEscalated,
-      escalationId
+      escalationId,
+      generation: agentResponse.generation || null
     });
   } catch (error) {
     logError('Error processing /ask:', error);
     return res.status(500).json({ error: 'Internal server error while processing question.' });
   }
+});
+
+/**
+ * POST /reset
+ * Reset conversation history
+ */
+router.post('/reset', (req, res) => {
+  defaultAgent.resetHistory();
+  return res.status(200).json({ success: true, message: 'Conversation history reset.' });
 });
 
 /**
@@ -112,6 +123,7 @@ router.get('/health', (req, res) => {
       service: 'FleetCo IT Helpdesk Bot',
       version: '1.0.0',
       timestamp: new Date().toISOString(),
+      generator: getGeneratorStatus(),
       stats
     });
   } catch (error) {

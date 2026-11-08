@@ -44,6 +44,11 @@ export default function ChatMessage({ message, onOpenEscalateModal }) {
             </span>
             <span className="text-slate-400 text-xs hidden sm:inline">|</span>
             <span className="text-slate-400 text-xs hidden sm:inline">FleetCo Support</span>
+            {message.generation?.label && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/10 text-violet-300 border border-violet-500/30">
+                {message.generation.label}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

@@ -19,7 +19,7 @@ A full-stack, enterprise-grade IT Helpdesk AI Assistant built for the **FleetCo*
                               │
 +-------------------------------------------------------------+
 |                 Node.js + Express Backend                   |
-|  - POST /ask       : Vector search + TinyFish synthesis     |
+|  - POST /ask       : Vector search + generative answer     |
 |  - POST /escalate  : Human support ticket creation          |
 |  - GET  /health    : System uptime & SQLite metrics         |
 |  - GET  /interactions, /escalations, /kb                    |
@@ -39,7 +39,7 @@ A full-stack, enterprise-grade IT Helpdesk AI Assistant built for the **FleetCo*
 - **Frontend**: React 18, Vite, Lucide Icons, Modern Cyber Dark CSS
 - **Backend**: Node.js v24, Express, CORS, Dotenv
 - **Database**: SQLite via `better-sqlite3` (`fleetco_helpdesk.db`)
-- **Agent / Retrieval Layer**: `TinyFish` grounded synthesis agent with 384-dimensional dense semantic embeddings and cosine similarity search
+- **Agent / Retrieval Layer**: vector retrieval over the IT guides, then grounded generation. Default model is local Flan-T5 (`@huggingface/transformers`). Gemini 2.0 Flash is used when `GEMINI_API_KEY` is set.
 
 ---
 

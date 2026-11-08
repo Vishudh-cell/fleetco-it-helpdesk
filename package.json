@@ -1,7 +1,7 @@
 {
   "name": "fleetco-it-helpdesk",
   "version": "1.0.0",
-  "description": "FleetCo IT Helpdesk Bot - Full Stack AI Support System with TinyFish Vector Retrieval and Auto-Escalation",
+  "description": "FleetCo IT Helpdesk Bot - Full Stack AI Support System with Real Gemini RAG, Vector Retrieval, and Auto-Escalation",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
@@ -12,7 +12,7 @@
   },
   "keywords": [
     "helpdesk",
-    "tinyfish",
+    "gemini",
     "rag",
     "vector-retrieval",
     "sqlite",

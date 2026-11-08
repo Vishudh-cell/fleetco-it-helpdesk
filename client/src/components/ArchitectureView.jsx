@@ -96,13 +96,13 @@ export default function ArchitectureView({ onBackToChat }) {
               <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/50 flex items-center justify-center text-[#06B6D4] mb-3">
                 <Sparkles className="w-5 h-5" />
               </div>
-              <h4 className="text-sm font-bold text-white">TinyFish Retrieval Layer</h4>
+              <h4 className="text-sm font-bold text-white">Retrieval + Generator</h4>
               <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                384-dimensional dense vectors + cosine search + live TinyFish API (<code className="text-cyan-300">api.search.tinyfish.ai</code>).
+                Vector search over the IT guides, then a generative model writes the reply. Local Flan-T5 by default, Gemini 2.0 Flash when <code className="text-cyan-300">GEMINI_API_KEY</code> is set.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-700/80 text-[11px] font-mono text-cyan-300 font-bold">
-              Grounding &amp; Confidence Scorer
+              Generate · Ground · Score
             </div>
           </div>
 
@@ -141,8 +141,8 @@ export default function ArchitectureView({ onBackToChat }) {
           <div className="p-3 rounded-xl bg-[#121A30] border border-slate-800 flex items-start gap-3">
             <span className="w-6 h-6 rounded-full bg-cyan-500/20 text-[#06B6D4] font-bold flex items-center justify-center shrink-0">2</span>
             <div>
-              <strong className="text-white block font-semibold">Vector &amp; TinyFish Search</strong>
-              <span className="text-slate-400">Cosine similarity on 5 KB guides + live TinyFish search check.</span>
+              <strong className="text-white block font-semibold">Retrieve, then generate</strong>
+              <span className="text-slate-400">Top chunks are passed to Flan-T5 or Gemini, which writes the employee-facing answer.</span>
             </div>
           </div>
 
@@ -180,7 +180,10 @@ export default function ArchitectureView({ onBackToChat }) {
               <strong className="text-white">Live TinyFish Cloud API:</strong> Interrogates <code className="text-cyan-300">https://api.search.tinyfish.ai</code> with your authorized API key to verify vendor documentation in real-time.
             </li>
             <li>
-              <strong className="text-white">Citation Card Generation:</strong> Pinpoints the exact document name, section header, and relevance percentage for complete transparency.
+              <strong className="text-white">Generative answer:</strong> <code className="text-cyan-300">src/services/generator.js</code> writes the reply from those chunks. The default model is local Flan-T5; Gemini 2.0 Flash is used when an API key is configured.
+            </li>
+            <li>
+              <strong className="text-white">Citation Card:</strong> Pinpoints the exact document name, section header, and relevance percentage for complete transparency.
             </li>
           </ul>
         </div>
