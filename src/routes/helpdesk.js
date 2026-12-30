@@ -21,19 +21,23 @@ const { logInfo, logError } = require('../utils/logger');
  */
 router.post('/ask', async (req, res) => {
   try {
-    const { question } = req.body;
+    const { question, sessionId } = req.body || {};
     if (!question || typeof question !== 'string' || !question.trim()) {
       return res.status(400).json({ error: 'Question parameter is required and cannot be empty.' });
     }
+    const cleanQuestion = question.trim();
+    if (cleanQuestion.length > 2000) {
+      return res.status(400).json({ error: 'Question exceeds maximum length of 2000 characters.' });
+    }
 
-    logInfo(`Incoming /ask request: "${question.trim()}"`);
+    logInfo(`Incoming /ask request: "${cleanQuestion}"`);
 
     // 1. Process query with TinyFish Agent (retrieval + grounding + confidence)
-    const agentResponse = await defaultAgent.processQuery(question.trim());
+    const agentResponse = await defaultAgent.processQuery(cleanQuestion, sessionId);
 
     // 2. Store all interactions in SQLite: question, answer, confidence, source, timestamp
     const interactionRecord = saveInteraction({
-      question: question.trim(),
+      question: cleanQuestion,
       answer: agentResponse.answer,
       confidence: agentResponse.confidence,
       source: agentResponse.source
@@ -46,7 +50,7 @@ router.post('/ask', async (req, res) => {
     if (agentResponse.confidence < 0.75) {
       const escalationReason = agentResponse.reason || `Automated escalation: Confidence score (${agentResponse.confidence}) is below threshold 0.75`;
       const escalationRecord = saveEscalation({
-        question: question.trim(),
+        question: cleanQuestion,
         reason: escalationReason
       });
       autoEscalated = true;
@@ -74,10 +78,11 @@ router.post('/ask', async (req, res) => {
 
 /**
  * POST /reset
- * Reset conversation history
+ * Reset conversation history for a given session (or all sessions if omitted)
  */
 router.post('/reset', (req, res) => {
-  defaultAgent.resetHistory();
+  const { sessionId } = req.body || {};
+  defaultAgent.resetHistory(sessionId);
   return res.status(200).json({ success: true, message: 'Conversation history reset.' });
 });
 
@@ -87,18 +92,21 @@ router.post('/reset', (req, res) => {
  */
 router.post('/escalate', (req, res) => {
   try {
-    const { question, reason } = req.body;
-    if (!question) {
+    const { question, reason } = req.body || {};
+    if (!question || typeof question !== 'string' || !question.trim()) {
       return res.status(400).json({ error: 'Question is required to escalate.' });
     }
+    const cleanQuestion = question.trim().slice(0, 2000);
+    const cleanReason = (typeof reason === 'string' && reason.trim())
+      ? reason.trim().slice(0, 2000)
+      : 'User manually requested human IT specialist escalation.';
 
-    const escalationReason = reason || 'User manually requested human IT specialist escalation.';
     const record = saveEscalation({
-      question,
-      reason: escalationReason
+      question: cleanQuestion,
+      reason: cleanReason
     });
 
-    logInfo(`Ticket escalated to human support: #${record.id} - "${question}"`);
+    logInfo(`Ticket escalated to human support: #${record.id} - "${cleanQuestion}"`);
 
     return res.status(201).json({
       success: true,

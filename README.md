@@ -36,10 +36,10 @@ A full-stack, enterprise-grade IT Helpdesk AI Assistant built for the **FleetCo*
 ```
 
 ### Stack Components
-- **Frontend**: React 18, Vite, Lucide Icons, Modern Cyber Dark CSS
-- **Backend**: Node.js v24, Express, CORS, Dotenv
-- **Database**: SQLite via `better-sqlite3` (`fleetco_helpdesk.db`)
-- **Agent / Retrieval Layer**: vector retrieval over the IT guides, then grounded generation. Default model is local Flan-T5 (`@huggingface/transformers`). Gemini 2.0 Flash is used when `GEMINI_API_KEY` is set.
+- **Frontend**: React 18, Vite, Lucide Icons, Marked + DOMPurify, Modern Cyber Dark CSS
+- **Backend**: Node.js (v18+), Express, CORS, Dotenv
+- **Database**: SQLite via `better-sqlite3` (`fleetco_helpdesk.db`, or `/tmp/fleetco_helpdesk.db` on Vercel serverless)
+- **Agent / Retrieval Layer**: Vector retrieval over the IT guides (Gemini `text-embedding-004` when `GEMINI_API_KEY` is set, or zero-dependency local hash embeddings), then grounded answer generation via Gemini 2.0 Flash when `GEMINI_API_KEY` is set, a zero-dependency **Structured RAG Synthesizer** by default, or optional local Flan-T5 if `@huggingface/transformers` is installed manually.
 
 ---
 
@@ -47,23 +47,25 @@ A full-stack, enterprise-grade IT Helpdesk AI Assistant built for the **FleetCo*
 
 ```
 fleetco-it-helpdesk/
-├── data/
-│   └── knowledge_base/               # 5 Official IT Documentation Guides
-│       ├── vpn_reset_guide.md
-│       ├── password_reset_guide.md
-│       ├── email_setup_guide.md
-│       ├── laptop_troubleshooting_guide.md
-│       └── slack_access_guide.md
+├── api/
+│   └── index.js                      # Vercel serverless entry point exporting Express app
+├── knowledge_base/                   # 5 Official IT Documentation Guides
+│   ├── vpn_reset_guide.md
+│   ├── password_reset_guide.md
+│   ├── email_setup_guide.md
+│   ├── laptop_troubleshooting_guide.md
+│   └── slack_access_guide.md
 ├── src/
 │   ├── db/
 │   │   ├── schema.sql                # SQLite schema (interactions, escalations)
 │   │   └── database.js               # DB connection & query helpers
 │   ├── services/
-│   │   ├── embeddings.js             # 384-dimensional dense vector embeddings
+│   │   ├── embeddings.js             # Gemini text-embedding-004 + local hash fallback
+│   │   ├── generator.js              # Gemini 2.0 Flash + Structured RAG Synthesizer (+ optional Flan-T5)
 │   │   ├── retrieval.js              # Section chunking & cosine similarity search
-│   │   └── tinyfish.js               # TinyFish core grounded agent & confidence engine
+│   │   └── tinyfish.js               # TinyFish agent, per-session memory & confidence engine
 │   ├── routes/
-│   │   └── helpdesk.js               # REST APIs (/ask, /escalate, /health, /kb)
+│   │   └── helpdesk.js               # REST APIs (/ask, /reset, /escalate, /health, /kb, logs)
 │   ├── utils/
 │   │   ├── vectorMath.js             # Cosine similarity, dot product, normalization
 │   │   └── logger.js                 # Structured logger
@@ -71,17 +73,21 @@ fleetco-it-helpdesk/
 ├── client/
 │   ├── src/
 │   │   ├── components/
+│   │   │   ├── ArchitectureView.jsx  # System architecture & scoring overview
 │   │   │   ├── ChatMessage.jsx       # Chat bubble with markdown & escalation banner
 │   │   │   ├── ConfidenceBadge.jsx   # Visual confidence score pill
 │   │   │   ├── CitationCard.jsx      # Expandable source citation card
 │   │   │   ├── EscalateModal.jsx     # Human support escalation modal
-│   │   │   └── KnowledgeDrawer.jsx   # KB browser & SQLite logs inspection drawer
-│   │   ├── App.jsx                   # Main chat application state
+│   │   │   ├── KnowledgeDrawer.jsx   # KB browser & SQLite logs inspection drawer
+│   │   │   └── MarkdownView.jsx      # Sanitized GFM Markdown renderer (Marked + DOMPurify)
+│   │   ├── App.jsx                   # Main chat application state & session management
 │   │   ├── App.css                   # Cyber-dark theme styles & animations
 │   │   └── main.jsx
 │   ├── package.json
 │   └── vite.config.js
 ├── test_apis.js                      # Automated end-to-end API test script
+├── vercel.json                       # Vercel build & API rewrite configuration
+├── LICENSE                           # MIT License
 ├── package.json
 └── README.md
 ```
@@ -96,7 +102,7 @@ fleetco-it-helpdesk/
 ### 1. Install & Build
 Open a terminal in the project directory:
 ```bash
-cd "C:\Users\Dell\.gemini\antigravity\scratch\fleetco-it-helpdesk"
+cd fleetco-it-helpdesk
 
 # Install backend dependencies
 npm install
@@ -105,6 +111,11 @@ npm install
 npm --prefix client install
 npm --prefix client run build
 ```
+
+> **Optional:** Copy `.env.example` to `.env` and set `GEMINI_API_KEY` for real Gemini embeddings/generation, or `TINYFISH_API_KEY` for live TinyFish search. Placeholder keys (`your` / `placeholder`) are automatically ignored.
+
+### Deployment Note (Vercel)
+`vercel.json` and `api/index.js` route all REST endpoints (`/ask`, `/reset`, `/escalate`, `/health`, `/interactions`, `/escalations`, `/kb`, and `/api/*`) to the Express app. On Vercel, SQLite falls back to `/tmp/fleetco_helpdesk.db`, which is **ephemeral** across cold starts—use a persistent external database (e.g., Turso or Postgres) for production persistence.
 
 ### 2. Start the Server
 ```bash

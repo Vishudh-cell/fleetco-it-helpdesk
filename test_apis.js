@@ -107,6 +107,40 @@ async function runTests() {
     const escalationsRes = await invokeRequest('GET', '/escalations?limit=10');
     console.log(`   Escalations logged in SQLite: ${escalationsRes.data.escalations?.length}`);
 
+    // 7. Verify POST /reset and per-session isolation
+    console.log('\n7. Testing POST /reset and session isolation ...');
+    const { TinyFishAgent } = require('./src/services/tinyfish');
+    const origKey = process.env.TINYFISH_API_KEY;
+    process.env.TINYFISH_API_KEY = 'sk-tinyfish-your-api-key-here';
+    const placeholderAgent = new TinyFishAgent();
+    if (placeholderAgent.hasLiveTinyFish()) {
+      throw new Error('Placeholder TINYFISH_API_KEY should not be treated as live');
+    }
+    if (origKey === undefined) delete process.env.TINYFISH_API_KEY;
+    else process.env.TINYFISH_API_KEY = origKey;
+
+    await invokeRequest('POST', '/ask', {
+      question: 'How do I join Slack?',
+      sessionId: 'session-alpha'
+    });
+    await invokeRequest('POST', '/ask', {
+      question: 'How do I reset my password?',
+      sessionId: 'session-beta'
+    });
+    const resetRes = await invokeRequest('POST', '/reset', { sessionId: 'session-alpha' });
+    if (resetRes.status !== 200 || !resetRes.data.success) {
+      throw new Error('POST /reset failed');
+    }
+    const { defaultAgent } = require('./src/services/tinyfish');
+    if (defaultAgent.sessionHistories.has('session-alpha')) {
+      throw new Error('Expected session-alpha history to be cleared');
+    }
+    if (!defaultAgent.sessionHistories.has('session-beta')) {
+      throw new Error('Expected session-beta history to remain isolated');
+    }
+    defaultAgent.resetHistory();
+    console.log('   Reset & session isolation verified; placeholder TinyFish key rejected.');
+
     console.log('\n✅ All FleetCo IT Helpdesk Bot tests passed successfully!\n');
     process.exit(0);
   } catch (err) {

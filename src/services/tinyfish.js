@@ -16,9 +16,25 @@ class TinyFishAgent {
     this.searchBaseUrl = process.env.TINYFISH_SEARCH_URL || 'https://api.search.tinyfish.ai';
     this.agentBaseUrl = process.env.TINYFISH_AGENT_URL || 'https://agent.tinyfish.ai/v1';
 
-    // Conversation memory: stores the last N turns for multi-turn context
+    // Per-session conversation memory: stores the last N turns per sessionId
     this.maxHistoryTurns = options.maxHistoryTurns || 8;
-    this.conversationHistory = [];
+    this.maxSessions = options.maxSessions || 200;
+    this.sessionHistories = new Map();
+  }
+
+  /**
+   * Retrieve (or initialize) conversation history for a session
+   */
+  getSessionHistory(sessionId = 'default') {
+    const key = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim().slice(0, 128) : 'default';
+    if (!this.sessionHistories.has(key)) {
+      if (this.sessionHistories.size >= this.maxSessions) {
+        const oldestKey = this.sessionHistories.keys().next().value;
+        this.sessionHistories.delete(oldestKey);
+      }
+      this.sessionHistories.set(key, []);
+    }
+    return { key, history: this.sessionHistories.get(key) };
   }
 
   /**
@@ -26,14 +42,15 @@ class TinyFishAgent {
    */
   hasGeminiLLM() {
     const key = process.env.GEMINI_API_KEY || '';
-    return Boolean(key.trim() && !key.includes('your'));
+    return Boolean(key.trim() && !key.includes('your') && !key.includes('placeholder'));
   }
 
   /**
-   * Check whether live TinyFish API key is available
+   * Check whether live TinyFish API key is available (rejecting .env.example placeholders)
    */
   hasLiveTinyFish() {
-    return Boolean(this.apiKey && this.apiKey.trim().length > 0);
+    const key = (this.apiKey || '').trim().toLowerCase();
+    return Boolean(key.length > 0 && !key.includes('your') && !key.includes('placeholder'));
   }
 
   /**
@@ -71,9 +88,12 @@ class TinyFishAgent {
 
   /**
    * Process a user question through retrieval, LLM generation, and confidence scoring
-   * @param {string} question 
+   * @param {string} question
+   * @param {string} [sessionId]
    */
-  async processQuery(question) {
+  async processQuery(question, sessionId = 'default') {
+    const { key: sessionKey, history: conversationHistory } = this.getSessionHistory(sessionId);
+
     if (!question || !question.trim()) {
       return {
         answer: 'Please enter a valid IT support inquiry.',
@@ -123,7 +143,7 @@ class TinyFishAgent {
       generation = await generateGroundedAnswer({
         question,
         retrievedChunks: retrievalResults,
-        conversationHistory: this.conversationHistory
+        conversationHistory
       });
       answer = generation.text;
     } catch (err) {
@@ -151,12 +171,12 @@ class TinyFishAgent {
       answer += `\n\n*Additional reference:* [${topExternal.title}](${topExternal.url}) (${topExternal.site_name})`;
     }
 
-    // 5. Update conversation history for multi-turn context
-    this.conversationHistory.push({ role: 'user', content: question });
-    this.conversationHistory.push({ role: 'assistant', content: answer });
+    // 5. Update per-session conversation history for multi-turn context
+    conversationHistory.push({ role: 'user', content: question });
+    conversationHistory.push({ role: 'assistant', content: answer });
     // Keep only the last N turns
-    if (this.conversationHistory.length > this.maxHistoryTurns * 2) {
-      this.conversationHistory = this.conversationHistory.slice(-this.maxHistoryTurns * 2);
+    if (conversationHistory.length > this.maxHistoryTurns * 2) {
+      this.sessionHistories.set(sessionKey, conversationHistory.slice(-this.maxHistoryTurns * 2));
     }
 
     // Merge local chunks and live TinyFish chunks for inspection
@@ -261,10 +281,14 @@ class TinyFishAgent {
   }
 
   /**
-   * Reset conversation history (e.g., when user starts a new session)
+   * Reset conversation history for a session (or all sessions if omitted)
    */
-  resetHistory() {
-    this.conversationHistory = [];
+  resetHistory(sessionId) {
+    if (typeof sessionId === 'string' && sessionId.trim()) {
+      this.sessionHistories.delete(sessionId.trim().slice(0, 128));
+    } else {
+      this.sessionHistories.clear();
+    }
   }
 }
 

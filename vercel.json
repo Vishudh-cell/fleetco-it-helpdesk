@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "buildCommand": "npm --prefix client install && npm --prefix client run build",
+  "outputDirectory": "client/dist",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/ask", "destination": "/api/index.js" },
+    { "source": "/reset", "destination": "/api/index.js" },
+    { "source": "/escalate", "destination": "/api/index.js" },
+    { "source": "/health", "destination": "/api/index.js" },
+    { "source": "/interactions", "destination": "/api/index.js" },
+    { "source": "/escalations", "destination": "/api/index.js" },
+    { "source": "/kb", "destination": "/api/index.js" },
+    { "source": "/((?!assets/).*)", "destination": "/index.html" }
+  ]
+}

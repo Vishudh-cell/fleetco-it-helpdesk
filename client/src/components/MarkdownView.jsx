@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 
 // Configure marked for clean, safe GFM rendering
 marked.setOptions({
@@ -12,9 +13,10 @@ export default function MarkdownView({ content, className = '' }) {
   const html = useMemo(() => {
     if (!content) return '';
     try {
-      return marked.parse(content);
+      const parsed = marked.parse(content);
+      return DOMPurify.sanitize(parsed, { USE_PROFILES: { html: true } });
     } catch (e) {
-      return content;
+      return DOMPurify.sanitize(String(content), { ALLOWED_TAGS: [] });
     }
   }, [content]);
 

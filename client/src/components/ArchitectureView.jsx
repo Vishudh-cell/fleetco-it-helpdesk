@@ -98,7 +98,7 @@ export default function ArchitectureView({ onBackToChat }) {
               </div>
               <h4 className="text-sm font-bold text-white">Retrieval + Generator</h4>
               <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                Vector search over the IT guides, then a generative model writes the reply. Local Flan-T5 by default, Gemini 2.0 Flash when <code className="text-cyan-300">GEMINI_API_KEY</code> is set.
+                Vector search over the IT guides, then grounded synthesis. Uses Gemini 2.0 Flash when <code className="text-cyan-300">GEMINI_API_KEY</code> is set, a zero-dependency Structured RAG Synthesizer by default, or optional local Flan-T5 if <code className="text-cyan-300">@huggingface/transformers</code> is installed.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-700/80 text-[11px] font-mono text-cyan-300 font-bold">
@@ -180,7 +180,7 @@ export default function ArchitectureView({ onBackToChat }) {
               <strong className="text-white">Live TinyFish Cloud API:</strong> Interrogates <code className="text-cyan-300">https://api.search.tinyfish.ai</code> with your authorized API key to verify vendor documentation in real-time.
             </li>
             <li>
-              <strong className="text-white">Generative answer:</strong> <code className="text-cyan-300">src/services/generator.js</code> writes the reply from those chunks. The default model is local Flan-T5; Gemini 2.0 Flash is used when an API key is configured.
+              <strong className="text-white">Grounded answer:</strong> <code className="text-cyan-300">src/services/generator.js</code> synthesizes the reply from those chunks—Gemini 2.0 Flash when <code className="text-cyan-300">GEMINI_API_KEY</code> is configured, a zero-dependency Structured RAG Synthesizer by default, or optional local Flan-T5 if manually installed.
             </li>
             <li>
               <strong className="text-white">Citation Card:</strong> Pinpoints the exact document name, section header, and relevance percentage for complete transparency.
@@ -201,8 +201,9 @@ export default function ArchitectureView({ onBackToChat }) {
             To prevent hallucinations, queries are dynamically calibrated against a composite scoring formula:
           </p>
 
-          <div className="p-3 bg-[#0B1020] rounded-xl border border-slate-800 text-xs font-mono space-y-1 text-slate-300">
-            <div className="text-cyan-300">Score = (VectorSim &times; 0.60) + (KeywordOverlap &times; 0.25) + (HeaderMatch &times; 0.15)</div>
+          <div className="p-3 bg-[#0B1020] rounded-xl border border-slate-800 text-xs font-mono space-y-1.5 text-slate-300">
+            <div className="text-cyan-300">RetrievalScore = (VectorSim &times; 0.70) + (KeywordOverlap &times; 0.18) + min(0.15, HeaderMatch)</div>
+            <div className="text-cyan-200/80">Confidence = (NormalizedSim &times; 0.40) + (RetrievalScore &times; 0.30) + (TokenRatio &times; 0.20) + (HeaderRatio &times; 0.10)</div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-1">

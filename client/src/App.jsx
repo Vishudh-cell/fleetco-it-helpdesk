@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Bot, Send, Database, BookOpen, AlertTriangle, Sparkles, 
-  Cpu, Layers, ShieldCheck, CheckCircle2, MessageSquare 
+  Cpu, CheckCircle2, MessageSquare, RotateCcw 
 } from 'lucide-react';
 import ChatMessage from './components/ChatMessage';
 import EscalateModal from './components/EscalateModal';
@@ -18,18 +18,31 @@ const SAMPLE_PROMPTS = [
   { label: '🍕 Low Confidence Demo (<75%)', query: 'Can I bring my pet iguana and order catering pizza for the conference room?' }
 ];
 
+const createWelcomeMessage = () => ({
+  id: 'welcome-1',
+  sender: 'bot',
+  answer: "### Welcome to FleetCo IT Helpdesk\n\nI retrieve the relevant IT docs, then **generate** a grounded answer using Gemini 2.0 Flash when `GEMINI_API_KEY` is configured, or the built-in Structured RAG Synthesizer by default.\n\nAsk me any question regarding FleetCo IT systems, including:\n* **VPN Access & Gateways** (Cisco AnyConnect, WireGuard, Duo MFA)\n* **Password Resets** (SSPR, Okta SSO, complexity guidelines)\n* **Email Configuration** (Outlook Desktop & Intune Mobile)\n* **Hardware Troubleshooting** (Lenovo ThinkPad & MacBook resets)\n* **Slack Workspace** (Channels, guest permissions, SSO)\n\n> **Safety Notice:** If retrieval confidence is under **75%**, I flag the reply for human escalation.",
+  confidence: 0.96,
+  source: 'FleetCo IT Knowledge Base',
+  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+});
+
+const getOrCreateSessionId = () => {
+  try {
+    const existing = window.sessionStorage.getItem('fleetco_session_id');
+    if (existing) return existing;
+    const created = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem('fleetco_session_id', created);
+    return created;
+  } catch {
+    return 'default';
+  }
+};
+
 export default function App() {
   const [currentView, setCurrentView] = useState('chat'); // 'chat' or 'architecture'
-  const [messages, setMessages] = useState([
-    {
-      id: 'welcome-1',
-      sender: 'bot',
-      answer: "### Welcome to FleetCo IT Helpdesk\n\nI retrieve the relevant IT docs, then **generate** a grounded answer with a local language model (Gemini when an API key is configured).\n\nAsk me any question regarding FleetCo IT systems, including:\n* **VPN Access & Gateways** (Cisco AnyConnect, WireGuard, Duo MFA)\n* **Password Resets** (SSPR, Okta SSO, complexity guidelines)\n* **Email Configuration** (Outlook Desktop & Intune Mobile)\n* **Hardware Troubleshooting** (Lenovo ThinkPad & MacBook resets)\n* **Slack Workspace** (Channels, guest permissions, SSO)\n\n> **Safety Notice:** If retrieval confidence is under **75%**, I flag the reply for human escalation.",
-      confidence: 0.96,
-      source: 'FleetCo IT Knowledge Base',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
+  const [sessionId] = useState(() => getOrCreateSessionId());
+  const [messages, setMessages] = useState(() => [createWelcomeMessage()]);
   const [inputQuestion, setInputQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({ interactionCount: 0, escalationCount: 0, avgConfidence: 0 });
@@ -101,7 +114,7 @@ export default function App() {
       const res = await fetch('/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q })
+        body: JSON.stringify({ question: q, sessionId })
       });
 
       if (!res.ok) {
@@ -167,6 +180,21 @@ export default function App() {
     showToast(`✅ Escalation Ticket #${data.escalation.id} confirmed for Human IT Support!`);
     fetchHealth();
     return data;
+  };
+
+  const handleResetChat = async () => {
+    try {
+      await fetch('/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId })
+      });
+    } catch (err) {
+      console.warn('Failed to reset server conversation history:', err);
+    }
+    setMessages([createWelcomeMessage()]);
+    setInputQuestion('');
+    showToast('Conversation history cleared.');
   };
 
   const openDrawerWithTab = (tab) => {
@@ -255,6 +283,17 @@ export default function App() {
               <span>Escalated: <strong className="text-[#FB7185] font-mono">{stats.escalationCount}</strong></span>
             </div>
           </div>
+
+          {/* Reset Chat Button */}
+          <button
+            onClick={handleResetChat}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#121A30] hover:bg-[#16213D] text-slate-200 text-xs font-semibold rounded-xl border border-white/[0.08] hover:border-cyan-500/30 transition-all shadow-sm disabled:opacity-40"
+            title="Clear conversation history"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#06B6D4]" />
+            <span className="hidden sm:inline">Reset</span>
+          </button>
 
           {/* Knowledge Base Drawer Button */}
           <button
